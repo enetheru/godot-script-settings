@@ -57,10 +57,17 @@ extends RefCounted
 ##[br][br]
 ## Tooltip idea (brute force):[br]
 ## https://github.com/PiCode9560/Godot-Editor-Settings-Description/blob/main/editor_settings_description.gd
-##[br][color=goldenrod]TODO[/color]: have a URL we can point to and verify we
-## have the latest version.
+##[br]2026-12-07 - editor version check against godot-script-settings version.json
 
 # This file must maintain independent of the hosting project.
+
+# Versioning and source location. The version workflow rewrites V.
+const V:String = "0.1.0"
+const S:String = "https://github.com/enetheru/godot-script-settings"
+const U:String = "https://raw.githubusercontent.com/enetheru/godot-script-settings/main/version.json"
+const VERSION_CHECK_ENABLED:bool = true
+
+static var online_version:Dictionary
 
 ## [enum PropertyHint] value to its global constant name.
 ## This build keeps global enums off ClassDB.
@@ -204,6 +211,11 @@ func _on_target_changed() -> void:
 #     ██    ██  ██  ██  ██      ██   ██ ██   ██ ██ ██   ██ ██           ██     #
 #      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
 func                        ________OVERRIDES________              ()->void:pass
+
+static func _static_init() -> void:
+	if VERSION_CHECK_ENABLED and online_version.is_empty():
+		version_check()
+
 
 ## initialise the settings manager using the [param target] as the source of
 ## properties, and an optional [param prefix] in the form of a path.
@@ -573,3 +585,32 @@ static func erase_prefix( prefix:String ) -> void:
 		# there appears to be no way to change the property usage flags.
 		# this set's up a situation where once set, a callable cannot be unset.
 		ProjectSettings.set_setting( setting_name, null )
+
+
+## Fetch [code]version.json[/code] and print a link when this copy is behind [constant V].
+static func version_check() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var http := HTTPRequest.new()
+	var tree:SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or not is_instance_valid( tree.root ):
+		return
+	tree.root.add_child( http )
+	if http.request( U ) != OK:
+		print_rich( "Settings version check: HTTPRequest error" )
+		http.queue_free()
+		return
+	var result:Array = await http.request_completed
+	http.queue_free()
+	if result[1] != 200:
+		print( "Settings version check: HTTP response:", result[1] )
+		return
+	var body:PackedByteArray = result[3]
+	var parsed:Variant = JSON.parse_string( body.get_string_from_utf8() )
+	if not parsed is Dictionary:
+		return
+	online_version = parsed
+	if online_version.get( "version", "" ) != V:
+		print_rich(
+				"[color=yellow][url=%s]Settings update available: %s → %s[/url][/color]"
+				% [ S, V, online_version.version ] )
