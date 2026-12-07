@@ -8,6 +8,8 @@ extends RefCounted
 ##│|___/\___|\__|\__|_|_||_\__, /__/ |_||_\___|_| .__/\___|_|
 ##╰────────────────────────|___/────────────────|_|──────────────
 ##[/codeblock] Bridge `@export` properties on a target object into [ProjectSettings].
+## Plugin code reads [EditorSettings] and leaves the values alone. A write
+## hangs the editor on open. See [code]EditorSettings.md[/code].
 ##
 ## Walks [method Object.get_property_list], maps [code]PROPERTY_USAGE_*[/code]
 ## groups, and keeps the target in sync when ProjectSettings change.
@@ -50,6 +52,8 @@ extends RefCounted
 ## away from EneLog, and stubbed dependent methods, explicitly depend on
 ## refcounted
 ##[br]2026-07-27 - stripped logging for now, added lots of todo/fixmes
+##[br]2026-12-07 - EditorSettings lock note; validate_settings warns without a logger;
+## internal when usage lacks editor; initial value on first insert
 ##[br][br]
 ## Tooltip idea (brute force):[br]
 ## https://github.com/PiCode9560/Godot-Editor-Settings-Description/blob/main/editor_settings_description.gd
@@ -376,13 +380,18 @@ func add_target_properties() -> void:
 			# apply the saved value
 			var setting_value:Variant = ProjectSettings.get_setting( setting_full )
 			ProjectSettings.add_property_info( setting_info )
-			if setting_value == property_value:
-				continue
-			_target.set( property_name, setting_value )
+			if setting_value != property_value:
+				_target.set( property_name, setting_value )
 		else:
-			# add the settings.
+			# add the settings. Initial value is what Reset restores.
 			ProjectSettings.set_setting( setting_full, property_value )
+			ProjectSettings.set_initial_value( setting_full, property_value )
 			ProjectSettings.add_property_info( setting_info )
+
+		# add_property_info does not take usage. Internal keeps a stored
+		# setting out of the Project Settings list.
+		if not ( usage & PROPERTY_USAGE_EDITOR ):
+			ProjectSettings.set_as_internal( setting_full, true )
 
 
 ## Pull ProjectSettings values into the target; emit [signal settings_changed].
@@ -433,8 +442,11 @@ func validate_settings() -> void:
 		var prop_name:StringName = setting_prop_map[setting_name]
 		var res_val:Variant = _target.get(prop_name)
 		if typeof(prop_val) == typeof(res_val) \
-		and prop_val == res_val: continue
-		ll.info(''.join([prop_name, ': ', str(prop_val), " != ", str(res_val)]))
+		and prop_val == res_val:
+			continue
+		push_warning(
+				"Settings.validate_settings: %s: %s != %s"
+				% [ prop_name, str(prop_val), str(res_val) ] )
 
 
 #       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
